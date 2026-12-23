@@ -20,26 +20,52 @@ class TestPumpAlerts:
         assert alerts == [], f"Для новой помпы ожидался пустой список алертов, получено {alerts}"
 
     @allure.story("Получение списка алертов")
-    @allure.title("GET /alerts возвращает алерт после критического уровня глюкозы")
+    @allure.title("GET /alerts остается пустым при нормальном уровне глюкозы")
+    @allure.severity(allure.severity_level.NORMAL)
+    @pytest.mark.parametrize(
+    "normal_glucose",
+    [
+        pytest.param(4.6, id="normal_lower_boundary"),
+        pytest.param(5.5, id="mid_normal_range"),
+        pytest.param(9.9, id="normal_upper_boundary"),
+    ],
+)
+    def test_get_alerts_empty_for_normal_glucose(
+        self, api_client: PumpApiClient, pump_id: str, send_glucose, normal_glucose: float
+    ):
+        send_glucose(pump_id, normal_glucose)
+
+        response = api_client.get_alerts(pump_id)
+        assert response.status_code == 200, f"Ожидался статус 200, получено {response.status_code}"
+
+        alerts = [AlertResponse.model_validate(item) for item in response.json()]
+        assert alerts == [], (
+            f"При нормальной глюкозе {normal_glucose} алерты не должны создаваться, получено {alerts}"
+        )
+
+    @allure.story("Получение списка алертов")
+    @allure.title("GET /alerts возвращает алерт при выходе глюкозы за пределы нормы")
     @allure.severity(allure.severity_level.CRITICAL)
     @pytest.mark.parametrize(
-        "critical_glucose",
+        "abnormal_glucose",
         [
             pytest.param(2.5, id="critical_low_glucose"),
+            pytest.param(3.5, id="warning_low_glucose"),
+            pytest.param(12.0, id="warning_high_glucose"),
             pytest.param(18.0, id="critical_high_glucose"),
         ],
     )
-    def test_get_alerts_after_critical_glucose(
-        self, api_client: PumpApiClient, pump_id: str, send_glucose, critical_glucose: float
+    def test_get_alerts_after_abnormal_glucose(
+        self, api_client: PumpApiClient, pump_id: str, send_glucose, abnormal_glucose: float
     ):
-        send_glucose(pump_id, critical_glucose)
+        send_glucose(pump_id, abnormal_glucose)
 
         response = api_client.get_alerts(pump_id)
         assert response.status_code == 200, f"Ожидался статус 200, получено {response.status_code}"
 
         alerts = [AlertResponse.model_validate(item) for item in response.json()]
         assert len(alerts) >= 1, (
-            f"После критической глюкозы {critical_glucose} ожидался минимум 1 алерт, получено 0"
+            f"После аномальной глюкозы {abnormal_glucose} ожидался минимум 1 алерт, получено 0"
         )
 
     @allure.story("Удаление одного алерта")
@@ -74,12 +100,33 @@ class TestPumpAlerts:
         remaining = [AlertResponse.model_validate(item) for item in response.json()]
         assert remaining == [], f"После DELETE /alerts/all ожидался пустой список, получено {remaining}"
 
-    @allure.story("Негативные сценарии")
-    @allure.title("DELETE /alerts с невалидным level возвращает 422")
+    @allure.story("Удаление всех алертов")
+    @allure.title("DELETE /alerts/all на помпе без алертов возвращает пустой список")
     @allure.severity(allure.severity_level.NORMAL)
-    def test_delete_alert_invalid_level_returns_422(self, api_client: PumpApiClient, pump_id: str):
-        response = api_client.delete_alert(pump_id, {"level": "invalid_level_value"})
+    def test_delete_all_alerts_when_empty(self, api_client: PumpApiClient, pump_id: str):
+        response = api_client.delete_all_alerts(pump_id)
+
+        assert response.status_code == 200, f"Ожидался статус 200, получено {response.status_code}"
+        remaining = [AlertResponse.model_validate(item) for item in response.json()]
+        assert remaining == [], f"Ожидался пустой список алертов, получено {remaining}"
+
+    @allure.story("Негативные сценарии")
+    @allure.title("DELETE /alerts с невалидным телом запроса возвращает 422")
+    @allure.severity(allure.severity_level.NORMAL)
+    @pytest.mark.parametrize(
+        "invalid_payload",
+        [
+            pytest.param({"level": "invalid_level_value"}, id="unknown_alert_level"),
+            pytest.param({"timestamp": "not-a-datetime"}, id="invalid_timestamp_format"),
+            pytest.param({"message": ["list_instead_of_string"]}, id="wrong_message_type"),
+        ],
+    )
+    def test_delete_alert_invalid_payload_returns_422(
+        self, api_client: PumpApiClient, pump_id: str, invalid_payload: dict
+    ):
+        response = api_client.delete_alert(pump_id, invalid_payload)
 
         assert response.status_code == 422, (
-            f"Для невалидного поля level ожидался статус 422, получено {response.status_code}: {response.text}"
+            f"Для невалидного тела {invalid_payload} ожидался статус 422, "
+            f"получено {response.status_code}: {response.text}"
         )
