@@ -29,10 +29,11 @@ def send_glucose(api_client: PumpApiClient):
             timestamp=datetime.now(timezone.utc),
         )
         response = api_client.send_telemetry(target_pump_id, telemetry)
-        assert response.status_code == 200, (
-            f"Не удалось отправить телеметрию ({glucose_value} {unit}): "
-            f"статус {response.status_code}, тело: {response.text}"
-        )
+        if response.status_code != 200:
+            raise RuntimeError(
+                f"Не удалось подготовить телеметрию ({glucose_value} {unit}): "
+                f"статус {response.status_code}, тело: {response.text}"
+            )
         return response
 
     return _send

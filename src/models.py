@@ -2,7 +2,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, TypeAdapter
 
 
 class AlertLevel(str, Enum):
@@ -54,6 +54,9 @@ class AlertResponse(BaseModel):
     message: str = ""
     action_message: str = ""
     timestamp: Optional[datetime] = None
+
+
+AlertListAdapter = TypeAdapter(list[AlertResponse])
 
 
 class BolusDeliverResponse(BaseModel):
